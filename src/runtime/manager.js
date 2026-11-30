@@ -11,6 +11,7 @@ import { BASELINE_COMMIT } from '../upstream/contract.js'
 import { applyEnvFile } from './envfile.js'
 import { createInstaller, isInstalled } from './installer.js'
 import { killProjectProcesses, portOwner, isOwnProcess } from './procs.js'
+import { venvPythonPath } from '../paths.js'
 import { spawnManaged } from './run.js'
 
 /** 凭据引用名。密钥只存在 DSH 凭据里，不进 .env、不进日志、不进工具参数。 */
@@ -292,8 +293,7 @@ export function createRuntime({ ctx, cfg, meta, upstream, configValidation, log 
         NO_PROXY: '127.0.0.1,localhost',
         ...(apiKey ? { OPENAI_API_KEY: apiKey } : {}),
       }
-      const isWin = process.platform === 'win32'
-      const pythonExe = isWin ? join(cfg.projectDir, '.venv', 'Scripts', 'python.exe') : join(cfg.projectDir, '.venv', 'bin', 'python')
+      const pythonExe = venvPythonPath(cfg.projectDir)
       if (!existsSync(pythonExe)) {
         setState('not_installed', { message: '虚拟环境不见了', hint: '重新安装一次' })
         throw new GoofishError({ code: 'NOT_INSTALLED', message: '虚拟环境不见了（.venv 里没有 python）', hint: '打开「运行」页重新安装' })

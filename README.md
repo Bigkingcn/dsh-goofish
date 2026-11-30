@@ -12,10 +12,10 @@
 
 | 项 | 要求 |
 |---|---|
-| 系统 | Windows（插件依赖 PowerShell 与 taskkill 做进程管理） |
+| 系统 | Windows（PowerShell + taskkill）、macOS / Linux（lsof + ps，系统自带） |
 | Python | 3.10 以上，在 PATH 里（或配置 `pythonPath`） |
 | Git | 在 PATH 里（或配置 `gitPath`） |
-| 磁盘 | `projectDir` 所在盘至少 2 GB 空闲（虚拟环境 + Chromium） |
+| 磁盘 | `projectDir` 所在盘/卷至少 2 GB 空闲（虚拟环境 + Chromium） |
 | 网络 | 首次安装需要能访问 GitHub、PyPI、Playwright 的下载源 |
 
 DSH 版本：`>=0.2.2-rc.1 <0.3.0`。
@@ -34,7 +34,7 @@ DSH 版本：`>=0.2.2-rc.1 <0.3.0`。
 - id: goofish
   name: dsh-goofish
   config:
-    projectDir: "D:\\goofish\\ai-goofish-monitor"     # 绝对路径、ASCII、无空格；省略时默认 ~/.dsh/goofish/ai-goofish-monitor
+    projectDir: "D:\\goofish\\ai-goofish-monitor"     # 绝对路径、ASCII、无空格；Windows 用盘符+反斜杠，macOS/Linux 写 /Users/you/goofish/ai-goofish-monitor；省略时默认 ~/.dsh/goofish/ai-goofish-monitor
     pythonPath: ""                                  # 留空用 PATH 里的 python
     gitPath: ""                                     # 留空用 PATH 里的 git
     port: 8765                                      # 只监听 127.0.0.1

@@ -5,6 +5,8 @@
 // 而且 collected 是"带界尾部缓冲 + 偏移读取"，正好满足"日志只留最后 N 行"的需求。
 // 注意 handle 没有 pid —— 需要 pid 时从端口占用者那里取（见 runtime/procs.js）。
 
+import { isWindowsPath } from '../paths.js'
+
 /**
  * @typedef {object} RunSpec
  * @property {string[]} argv
@@ -24,7 +26,7 @@
  * @param {string} program
  */
 async function resolveProgram(subprocess, program) {
-  if (/^[A-Za-z]:[\\/]/.test(program) || program.startsWith('/')) return program
+  if (isWindowsPath(program) || program.startsWith('/')) return program
   if (typeof subprocess?.resolveExecutable !== 'function') return program
   return subprocess.resolveExecutable(program)
 }

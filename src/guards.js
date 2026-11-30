@@ -4,8 +4,7 @@
 // 这**不是**安全边界：命令文本可以被拼接绕过（`curl 127.0.0.$((1)).0.1:8765`）。
 // 它的价值是挡住误操作和提示注入带来的随手一试。README 的「安全」一节如实写这一点。
 
-import { resolve as resolvePath, sep } from 'node:path'
-
+import { isUnder, pathFor } from './paths.js'
 
 /** 带命令文本的工具。 */
 const SHELL_TOOLS = new Set(['bash', 'pwsh', 'terminal_exec', 'terminal_send'])
@@ -30,12 +29,8 @@ function pathsOf(args) {
  * @param {string} candidate
  */
 export function isStatePath(projectDir, candidate) {
-  const root = resolvePath(projectDir, 'state')
   // 相对路径按 projectDir 解析：模型可能用 "state/xxx.json"
-  const target = resolvePath(projectDir, candidate)
-  const left = process.platform === 'win32' ? root.toLowerCase() : root
-  const right = process.platform === 'win32' ? target.toLowerCase() : target
-  return right === left || right.startsWith(left.endsWith(sep) ? left : left + sep)
+  return isUnder(pathFor(projectDir).join(projectDir, 'state'), pathFor(projectDir).resolve(projectDir, candidate))
 }
 
 /**
