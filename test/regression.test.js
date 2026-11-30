@@ -149,13 +149,13 @@ test('BUG: 端口监听者是 venv 启动器拉起的基础解释器时被误判
  * @param {string} url
  * @param {{headers?: Record<string, string>, body?: string}} [options]
  */
-async function hit(handler, method, url, options = {}) {
+async function hit(handler, method, url, options = {}, peer) {
   const chunks = options.body === undefined ? [] : [Buffer.from(options.body)]
   const req = Object.assign(Readable.from(chunks), { method, url, headers: { host: '127.0.0.1:52884', ...options.headers } })
   let status = 0
   let body = ''
   const res = { headersSent: false, setHeader() {}, set statusCode(value) { status = value }, end(text) { body = text ?? '' } }
-  await handler(req, res)
+  await handler(req, res, peer)
   return { status, body }
 }
 
@@ -570,4 +570,23 @@ test('BUG: 加载时缓存 schedule 服务；它晚一步上线后汇报一直�
   } finally {
     await rm(dir, { recursive: true, force: true })
   }
+})
+
+test('新版 WebServer：只放行 owner Peer；没有 Peer 又没有旧鉴权服务时一律 403', async () => {
+  const { calls, handler } = makeHttp()
+  const noAuthCtx = { get: () => undefined, fiber: {} }
+  const controller = { runtime: { start: async () => (calls.push('runtime.start'), {}) } }
+  const strict = createHttpHandler({ ctx: noAuthCtx, cfg: createConfig({}), controller: /** @type {any} */ (controller) })
+  const owner = { principal: { kind: 'owner' } }
+  // 新版：owner 放行，别的 principal 拒绝，不再依赖 connection.requestRejection（已被 DSH 移除）
+  assert.equal((await hit(strict, 'POST', '/goofish/api/runtime/start', {}, owner)).status, 200)
+  assert.equal((await hit(strict, 'POST', '/goofish/api/runtime/start', {}, { principal: { kind: 'share-viewer' } })).status, 403)
+  // 没有 Peer 也没有旧鉴权服务：fail closed
+  assert.equal((await hit(strict, 'POST', '/goofish/api/runtime/start')).status, 403)
+  assert.deepEqual(calls, ['runtime.start'])
+  // 旧版鉴权服务仍可用
+  assert.equal((await hit(handler, 'POST', '/goofish/api/runtime/start')).status, 200)
+  // 旧版鉴权服务拒绝时同样拒绝
+  const deny = createHttpHandler({ ctx: { get: () => ({ requestRejection: () => 401 }), fiber: {} }, cfg: createConfig({}), controller: /** @type {any} */ (controller) })
+  assert.equal((await hit(deny, 'POST', '/goofish/api/runtime/start')).status, 401)
 })

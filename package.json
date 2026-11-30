@@ -1,6 +1,6 @@
 {
   "name": "dsh-goofish",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "闲鱼监控 · 在 DSH 里部署、运行和管理 ai-goofish-monitor：对话查货、定时汇报、管理面板。",
   "repository": {
     "type": "git",

@@ -1,8 +1,11 @@
 // @ts-check
 // 面板用的 HTTP 路由，全部挂在 /goofish 前缀下。
 //
-// Web 服务不会替插件路由鉴权，所以每个请求都先走一遍 connection.requestRejection（Host/Origin + 登录凭证）。
-// 拿不到鉴权服务时一律拒绝——宁可面板打不开，也不要开一个任何人可访问的账号管理接口。
+// 鉴权分两代 DSH：
+// - 0.2.2-rc.2 起 WebServer 按路由的 auth（默认 required）先做准入，把准入的 Peer 作为 handler 第三个参数传进来；
+//   这里再要求它是 owner（账号、设置这类管理接口只给本人）。
+// - 更早的版本没有 Peer，退回 connection.requestRejection（Host/Origin + 登录凭证）。
+// 两种都拿不到时一律拒绝——宁可面板打不开，也不要开一个任何人可访问的账号管理接口。
 //
 // 账号写入只在这里暴露：模型没有对应工具（技术文档 §5.13）。
 
@@ -176,15 +179,26 @@ export function createHttpHandler({ ctx, cfg, controller, log }) {
   }
 
   /**
+   * 准入判定：返回 undefined 表示放行，否则是要回的状态码。
+   * @param {import('node:http').IncomingMessage} req
+   * @param {any} peer WebServer 传入的已准入 Peer（旧版本为 undefined）
+   * @returns {number|undefined}
+   */
+  function rejectionOf(req, peer) {
+    if (peer) return peer.principal?.kind === 'owner' ? undefined : 403
+    const connection = ctx.get('connection')
+    if (typeof connection?.requestRejection === 'function') return connection.requestRejection({ headers: req.headers }) || undefined
+    return 403
+  }
+
+  /**
    * 处理一个请求。
    * @param {import('node:http').IncomingMessage} req
    * @param {import('node:http').ServerResponse} res
+   * @param {any} [peer]
    */
-  async function handle(req, res) {
-    const connection = ctx.get('connection')
-    const rejection = typeof connection?.requestRejection === 'function'
-      ? connection.requestRejection({ headers: req.headers })
-      : 403
+  async function handle(req, res, peer) {
+    const rejection = rejectionOf(req, peer)
     if (rejection) {
       json(res, rejection, { ok: false, code: 'UNAUTHORIZED', message: '未授权的请求', hint: '在 DSH 的 Web 界面里打开面板' })
       return
@@ -305,9 +319,9 @@ export function createHttpHandler({ ctx, cfg, controller, log }) {
     throw Object.assign(new Error('接口不存在'), { status: 404 })
   }
 
-  return async (req, res) => {
+  return async (req, res, peer) => {
     try {
-      await handle(req, res)
+      await handle(req, res, peer)
     } catch (error) {
       const wrapped = asGoofishError(error, 'INTERNAL')
       const status = /** @type {any} */ (error)?.status ?? 500

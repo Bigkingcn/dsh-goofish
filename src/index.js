@@ -77,7 +77,7 @@ export function apply(ctx, rawConfig) {
 
   // 面板路由
   ctx.effect(
-    () => ctx.webServer.register({ kind: 'prefix', path: '/goofish', handler: createHttpHandler({ ctx, cfg, controller, log }) }),
+    () => ctx.webServer.register({ kind: 'prefix', path: '/goofish', auth: 'required', handler: createHttpHandler({ ctx, cfg, controller, log }) }),
     'dsh-goofish: /goofish routes',
   )
 
