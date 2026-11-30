@@ -24,13 +24,20 @@ test('volatile 字段支持 { get } 引用', () => {
 })
 
 test('合法配置通过校验', () => {
-  const result = validateConfig(createConfig({ projectDir: 'D:\\goofish\\ai-goofish-monitor' }))
+  const result = validateConfig(createConfig({ projectDir: 'D:\\goofish\\ai-goofish-monitor' }), 'win32')
   assert.deepEqual(result, { ok: true, errors: [] })
+  const posix = validateConfig(createConfig({ projectDir: '/Volumes/soft/AIprojects/goofish/ai-goofish-monitor' }), 'darwin')
+  assert.deepEqual(posix, { ok: true, errors: [] })
 })
 
 test('相对路径、空格、非 ASCII 都被挡住', () => {
   for (const projectDir of ['ai-goofish-monitor', 'F:\\Program Files\\goofish', 'F:\\项目\\goofish']) {
-    const result = validateConfig(createConfig({ projectDir }))
+    const result = validateConfig(createConfig({ projectDir }), 'win32')
+    assert.equal(result.ok, false, projectDir)
+    assert.ok(result.errors.some((line) => line.includes('projectDir')))
+  }
+  for (const projectDir of ['ai-goofish-monitor', '/Users/me/Application Support/goofish', '/Users/我/goofish', 'D:\\goofish']) {
+    const result = validateConfig(createConfig({ projectDir }), 'darwin')
     assert.equal(result.ok, false, projectDir)
     assert.ok(result.errors.some((line) => line.includes('projectDir')))
   }
@@ -42,6 +49,10 @@ test('端口非法被挡住', () => {
 })
 
 test('pythonPath / gitPath 要么留空要么绝对路径', () => {
-  assert.equal(validateConfig(createConfig({ pythonPath: 'python' })).ok, false)
-  assert.equal(validateConfig(createConfig({ pythonPath: 'C:\\Python311\\python.exe' })).ok, true)
+  const dir = '/Users/me/goofish'
+  assert.equal(validateConfig(createConfig({ projectDir: dir, pythonPath: 'python' }), 'darwin').ok, false)
+  assert.equal(validateConfig(createConfig({ projectDir: dir, pythonPath: '/opt/homebrew/bin/python3' }), 'darwin').ok, true)
+  const win = 'C:\\goofish'
+  assert.equal(validateConfig(createConfig({ projectDir: win, pythonPath: 'python' }), 'win32').ok, false)
+  assert.equal(validateConfig(createConfig({ projectDir: win, pythonPath: 'C:\\Python311\\python.exe' }), 'win32').ok, true)
 })

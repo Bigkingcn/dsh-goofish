@@ -1,15 +1,16 @@
 // @ts-check
 // 安装器：分步、幂等、可重入。
 //
-// 每一步都能单独重跑：git clone 看 .git 在不在、venv 看 python.exe 在不在、checkout 看 HEAD。
+// 每一步都能单独重跑：git clone 看 .git 在不在、venv 看解释器在不在、checkout 看 HEAD。
 // 用户在第五步失败，再点一次安装就从第五步继续，不会从头再来一遍 1 GB 的下载。
 // 进度写进内存（面板轮询），不落盘——它是"这一次运行"的状态，重启后没必要恢复。
 
 import { mkdir, readdir, readFile, stat, statfs, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { GoofishError } from '../errors.js'
 import { BASELINE_COMMIT } from '../upstream/contract.js'
+import { defaultPythonCommand, isWindowsPath, venvPythonPath } from '../paths.js'
 import { runToEnd } from './run.js'
 
 /** 上游仓库地址。写死在这里：README 里承诺装的就是这一个。 */
@@ -80,7 +81,7 @@ export function createInstaller({ cfg, subprocess, interval, log }) {
     return result
   }
 
-  /** 子进程的公共环境：Windows 控制台默认 GBK，输出中文和 emoji 会抛 UnicodeEncodeError。 */
+  /** 子进程的公共环境：Windows 控制台默认 GBK，输出中文和 emoji 会抛 UnicodeEncodeError（其他系统无害）。 */
   function baseEnv() {
     return {
       PYTHONUTF8: '1',
@@ -98,11 +99,11 @@ export function createInstaller({ cfg, subprocess, interval, log }) {
   }
 
   function python() {
-    return cfg.pythonPath.trim() || 'python'
+    return cfg.pythonPath.trim() || defaultPythonCommand()
   }
 
   function venvPython() {
-    return join(cfg.projectDir, '.venv', 'Scripts', 'python.exe')
+    return venvPythonPath(cfg.projectDir)
   }
 
   function git() {
@@ -125,7 +126,7 @@ export function createInstaller({ cfg, subprocess, interval, log }) {
       throw new GoofishError({
         code: 'INSTALL_FAILED',
         message: `找不到可用的 Python（${python()}）`,
-        hint: '装 Python 3.10 以上版本，或在配置里把 pythonPath 指向 python.exe 的绝对路径',
+        hint: `装 Python 3.10 以上版本，或在配置里把 pythonPath 指向 ${process.platform === 'win32' ? 'python.exe' : 'python3'} 的绝对路径`,
       })
     }
     const [major, minor] = [Number(match[1]), Number(match[2])]
@@ -135,17 +136,17 @@ export function createInstaller({ cfg, subprocess, interval, log }) {
     detectedPython = text
     const gitVersion = await exec([git(), '--version'], { cwd: process.cwd(), allowFailure: true })
     if (!gitVersion.ok) {
-      throw new GoofishError({ code: 'INSTALL_FAILED', message: '找不到 git', hint: '安装 Git for Windows，或在配置里把 gitPath 指向 git.exe' })
+      throw new GoofishError({ code: 'INSTALL_FAILED', message: '找不到 git', hint: process.platform === 'win32' ? '安装 Git for Windows，或在配置里把 gitPath 指向 git.exe' : '安装 git（macOS 可用 xcode-select --install 或 brew install git），或在配置里把 gitPath 指向 git 的绝对路径' })
     }
-    // 磁盘：装在哪个盘就查哪个盘。F 盘装得下才继续。
-    const driveRoot = `${cfg.projectDir.slice(0, 2)}\\`
+    // 磁盘：装在哪个盘/卷就查哪个。projectDir 本身可能还不存在，沿着父目录找到第一个存在的。
+    const driveRoot = isWindowsPath(cfg.projectDir) ? `${cfg.projectDir.slice(0, 2)}\\` : nearestExisting(cfg.projectDir)
     try {
       const info = await statfs(driveRoot)
       const free = Number(info.bavail) * Number(info.bsize)
       if (free < MIN_FREE_BYTES) {
         throw new GoofishError({
           code: 'INSTALL_FAILED',
-          message: `${driveRoot} 剩余空间不足 2 GB（约 ${(free / 1024 / 1024 / 1024).toFixed(1)} GB）`,
+          message: `${driveRoot} 所在磁盘剩余空间不足 2 GB（约 ${(free / 1024 / 1024 / 1024).toFixed(1)} GB）`,
           hint: '清出空间，或把 projectDir 换到空间更大的盘',
         })
       }
@@ -292,6 +293,17 @@ export function createInstaller({ cfg, subprocess, interval, log }) {
   }
 }
 
+/** 沿父目录往上找第一个存在的目录（statfs 要求路径存在）。 */
+function nearestExisting(path) {
+  let current = path
+  while (!existsSync(current)) {
+    const parent = dirname(current)
+    if (parent === current) break
+    current = parent
+  }
+  return current
+}
+
 /** @param {string} dir */
 async function readdirSafe(dir) {
   try {
@@ -311,7 +323,7 @@ function randomPassword() {
 /** 判断目录是否已经装好（.venv 里的 python 存在）。 */
 export async function isInstalled(projectDir) {
   try {
-    const info = await stat(join(projectDir, '.venv', 'Scripts', 'python.exe'))
+    const info = await stat(venvPythonPath(projectDir))
     return info.isFile()
   } catch {
     return false

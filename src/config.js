@@ -6,6 +6,7 @@
 
 import { homedir } from 'node:os'
 import { join } from 'node:path'
+import { isWindowsPath } from './paths.js'
 
 /** 上游默认部署位置：DSH 主目录下的独立子目录。用绝对路径——相对路径会随 DSH 的 cwd 漂移。 */
 export const DEFAULT_PROJECT_DIR = join(homedir(), '.dsh', 'goofish', 'ai-goofish-monitor')
@@ -85,24 +86,39 @@ export function createConfig(raw) {
 
 /** @typedef {ReturnType<typeof createConfig>} GoofishConfig */
 
-/** 只允许盘符开头的 ASCII 路径、不带空格：上游脚本和自己拼的命令都吃不下别的。 */
-const SAFE_PATH = /^[A-Za-z]:\\[\x20-\x7e]*$/
+/** Windows：只允许盘符开头的 ASCII 反斜杠路径、不带空格：上游脚本和自己拼的命令都吃不下别的。 */
+const SAFE_WIN_PATH = /^[A-Za-z]:\\[\x20-\x7e]*$/
+/** macOS / Linux：以 / 开头的 ASCII 路径。 */
+const SAFE_POSIX_PATH = /^\/[\x21-\x7e]*$/
+
+/** 当前平台的 projectDir 示例，写进错误提示。 */
+function exampleDir(platform) {
+  return platform === 'win32' ? 'D:\\goofish\\ai-goofish-monitor' : '/Users/you/goofish/ai-goofish-monitor'
+}
+
+/** 是不是本平台能用的绝对路径。 */
+function isAbsoluteFor(platform, value) {
+  return platform === 'win32' ? isWindowsPath(value) : String(value).startsWith('/')
+}
 
 /**
  * 校验配置。不抛错——配置非法时插件仍要加载，由状态机进入 misconfigured，
  * 面板和工具把原因讲清楚，用户才能改。
  * @param {GoofishConfig} cfg
+ * @param {NodeJS.Platform} [platform] 默认当前系统；单测用它覆盖
  * @returns {{ok: boolean, errors: string[]}}
  */
-export function validateConfig(cfg) {
+export function validateConfig(cfg, platform = process.platform) {
   /** @type {string[]} */
   const errors = []
   const dir = cfg.projectDir
+  const win = platform === 'win32'
 
-  if (!/^[A-Za-z]:[\\/]/.test(dir)) errors.push('projectDir 必须是绝对路径（例如 D:\\goofish\\ai-goofish-monitor）')
+  if (!isAbsoluteFor(platform, dir)) errors.push(`projectDir 必须是绝对路径（例如 ${exampleDir(platform)}）`)
   else if (/\s/.test(dir)) errors.push('projectDir 不能包含空格')
   else if (!/^[\x20-\x7e]+$/.test(dir)) errors.push('projectDir 只能包含 ASCII 字符')
-  else if (!SAFE_PATH.test(dir)) errors.push('projectDir 请使用反斜杠路径（例如 D:\\goofish\\ai-goofish-monitor），不要用正斜杠')
+  else if (win && !SAFE_WIN_PATH.test(dir)) errors.push(`projectDir 请使用反斜杠路径（例如 ${exampleDir(platform)}），不要用正斜杠`)
+  else if (!win && !SAFE_POSIX_PATH.test(dir)) errors.push(`projectDir 格式不对（例如 ${exampleDir(platform)}）`)
 
   const port = cfg.port
   if (!Number.isInteger(port) || port < 1 || port > 65535) errors.push('port 必须是 1–65535 之间的整数')
@@ -111,7 +127,7 @@ export function validateConfig(cfg) {
     ['pythonPath', cfg.pythonPath],
     ['gitPath', cfg.gitPath],
   ])) {
-    if (path && !/^[A-Za-z]:[\\/]/.test(path)) errors.push(`${name} 要么留空，要么写绝对路径`)
+    if (path && !isAbsoluteFor(platform, path)) errors.push(`${name} 要么留空，要么写绝对路径`)
   }
 
   return { ok: errors.length === 0, errors }
